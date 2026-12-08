@@ -1,5 +1,15 @@
 package dev.jpedro.toolkit.ui
 
+import dev.jpedro.toolkit.data.ThemeName
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -94,10 +104,38 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
 
         TargetCard(vm)
 
-        Page.values().filter { it.tool }.forEach { page ->
-            GlassCard(onClick = { navigate(page) }) {
-                Text("${page.emoji}  ${page.title}", style = MaterialTheme.typography.titleMedium)
-                if (settings.showDescriptions) Muted(page.description)
+        val tools = Page.entries.filter { it.tool }
+        if (settings.theme == ThemeName.METRO) {
+            MetroToolTiles(tools, navigate)
+        } else {
+            tools.forEach { page ->
+                GlassCard(onClick = { navigate(page) }) {
+                    Text("${page.emoji}  ${page.title}", style = MaterialTheme.typography.titleMedium)
+                    if (settings.showDescriptions) Muted(page.description)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetroToolTiles(tools: List<Page>, navigate: (Page) -> Unit) {
+    val colors = listOf(Color(0xFF284AC5), Color(0xFF006B67), Color(0xFF6E398A), Color(0xFF294766))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tools.chunked(2).forEachIndexed { index, row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEachIndexed { column, page ->
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 108.dp)
+                            .background(colors[(index * 2 + column) % colors.size])
+                            .clickable(role = Role.Button) { navigate(page) }.padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(page.emoji, style = MaterialTheme.typography.headlineSmall)
+                        Text(page.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

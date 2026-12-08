@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.jpedro.toolkit.ToolkitViewModel
 import dev.jpedro.toolkit.data.NavStyle
+import dev.jpedro.toolkit.data.ThemeName
 import dev.jpedro.toolkit.data.NavPosition
 
 enum class Page(val title: String, val emoji: String, val description: String, val tool: Boolean) {
@@ -68,7 +69,7 @@ enum class Page(val title: String, val emoji: String, val description: String, v
     SOFTWARE_UPDATE("Software Update", "📲", "Software update in One UI 9 style", false)
 }
 
-const val CURRENT_APP_VERSION = "v1.1"
+const val CURRENT_APP_VERSION = "v1.2"
 
 @Composable
 private fun ChangelogDialog(onDismiss: () -> Unit) {
@@ -84,6 +85,16 @@ private fun ChangelogDialog(onDismiss: () -> Unit) {
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("v1.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                    Text("• Windows Metro and Android Holo themes, plus 12 built-in wallpapers.")
+                    Text("• Working Toolkit font picker and Bold toggle, with a shortcut to system font settings.")
+                    Text("• Material You hides Roundness and Card opacity. The launcher icon supports themed colors.")
+                    Text("• Fullscreen pixel and touch tests. Exit returns to the menu, and touch marks stay until cleared or exited.")
+                    Text("• Fullscreen Debloat & App Manager with system/user tags and removal-level filters.")
+                    Text("• Fixed GitHub update detection and Water Ejector playback and vibration.")
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("v1.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
                     Text("• Added Font & Typography tab with custom font scale slider and installed font family switching")
@@ -235,7 +246,7 @@ fun ToolkitRoot(vm: ToolkitViewModel = viewModel()) {
                             Page.INSTALL -> InstallPage(vm)
                             Page.POWER -> PowerPage(vm)
                             Page.FONT -> FontPage(vm)
-                            Page.SCREENTEST -> ScreenTestPage(vm)
+                            Page.SCREENTEST -> ScreenTestPage()
                             Page.WATEREJECT -> WaterEjectPage(vm)
                             Page.TERMINAL -> TerminalPage(vm)
                             Page.SETTINGS -> SettingsPage(vm) { page = it }
@@ -255,6 +266,7 @@ fun ToolkitRoot(vm: ToolkitViewModel = viewModel()) {
 private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: Modifier = Modifier, onSelect: (Page) -> Unit) {
     val palette = LocalPalette.current
     val navShape = shape()
+    val holo = LocalThemeName.current == ThemeName.HOLO
     Box(
         Modifier.fillMaxWidth().padding(horizontal = if (layout == NavLayout.SINGLE_LINE) 4.dp else 12.dp, vertical = 8.dp).then(modifier),
         contentAlignment = Alignment.Center
@@ -287,8 +299,11 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                             text = label,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             maxLines = 1,
-                            color = Color.White
+                            color = if (holo && selected) palette.link else Color.White
                         )
+                        if (holo && selected) {
+                            HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = palette.link, thickness = 2.dp)
+                        }
                     }
                 }
             }
@@ -319,8 +334,11 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
+                            color = if (holo && selected) palette.link else Color.White
                         )
+                        if (holo && selected) {
+                            HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = palette.link, thickness = 2.dp)
+                        }
                     }
                 }
             }

@@ -38,6 +38,8 @@ import dev.jpedro.toolkit.core.parseAdbDevices
 import dev.jpedro.toolkit.core.quote
 import dev.jpedro.toolkit.data.AppSettings
 import dev.jpedro.toolkit.data.Keys
+import dev.jpedro.toolkit.data.RemovalRisk
+import dev.jpedro.toolkit.data.loadRemovalLevels
 import dev.jpedro.toolkit.data.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +79,8 @@ data class TargetFrpReport(
 data class AppPackage(
     val packageName: String,
     val label: String,
-    val isSystem: Boolean
+    val isSystem: Boolean,
+    val removalRisk: RemovalRisk
 )
 
 fun SnapshotStateList<String>.push(line: String, cap: Int = 3000) {
@@ -348,83 +351,57 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         private set
     val fontLog = mutableStateListOf<String>()
 
-    var selectedFontFamily by mutableStateOf("Default")
-    val installedFonts = mutableStateListOf<String>("Samsung Sans", "Google Sans", "Roboto")
-
-    fun loadInstalledFonts() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val userFonts = mutableSetOf<String>("Samsung Sans", "Google Sans", "Roboto")
-            val cmd = if (target.isLocal) "ls /sdcard/Download/ /sdcard/Fonts/ /data/system/fonts/ 2>/dev/null" else target.shell("ls /sdcard/Download/ /sdcard/Fonts/ /data/system/fonts/ 2>/dev/null")
-            val res = runCatching { toolbox.run(cmd) }.getOrNull()?.output.orEmpty()
-            res.lines().map { it.trim() }.filter { it.endsWith(".ttf", true) || it.endsWith(".otf", true) }.forEach {
-                userFonts.add(it.substringBeforeLast('.').replace("_", " "))
-            }
-            withContext(Dispatchers.Main) {
-                installedFonts.clear()
-                installedFonts.addAll(userFonts.sorted())
-            }
-        }
-    }
-
-    fun applyFontFamily(fontName: String) {
-        selectedFontFamily = fontName
-        val cmd = when {
-            fontName.equals("Default", ignoreCase = true) -> 
-                "settings delete system font_family; settings delete system current_sec_font; settings delete system user_font_style"
-            fontName.contains("Samsung", ignoreCase = true) -> 
-                "settings put system current_sec_font 1; settings put system font_family 'SamsungSans'; settings put system user_font_style 'SamsungSans'"
-            else -> 
-                "settings put system font_family '$fontName'; settings put system user_font_style '$fontName'; " +
-                "if [ -f /sdcard/Download/$fontName.ttf ]; then cp /sdcard/Download/$fontName.ttf /data/system/fonts/custom.ttf; chmod 644 /data/system/fonts/custom.ttf; fi; " +
-                "if [ -f /sdcard/Fonts/$fontName.ttf ]; then cp /sdcard/Fonts/$fontName.ttf /data/system/fonts/custom.ttf; chmod 644 /data/system/fonts/custom.ttf; fi"
-        }
-        runFontCommand(cmd, "Apply System Font: $fontName")
-    }
-
-    fun runFontCommand(cmd: String, description: String) {
-        if (fontBusy) return
-        viewModelScope.launch(Dispatchers.IO) {
-            fontBusy = true
-            fontLog.push("[$description] Running on ${target.label}...")
-            try {
-                val fullCmd = if (target.isLocal) cmd else target.shell(cmd)
-                val res = runCatching { toolbox.run(fullCmd) }.getOrNull()
-                    ?: runCatching { toolbox.run("su -c $cmd") }.getOrNull()
-                    ?: runCatching { toolbox.run("shizuku eval $cmd") }.getOrNull()
-                    ?: toolbox.run(cmd)
-                fontLog.push(res.output.ifBlank { "Command executed successfully." })
-            } catch (e: Exception) {
-                try {
-                    val suRes = toolbox.run("su -c $cmd")
-                    fontLog.push(suRes.output.ifBlank { "Executed via root fallback." })
-                } catch (e2: Exception) {
-                    fontLog.push("Error: ${e.message} (${e2.message})")
-                }
-            } finally {
-                fontBusy = false
+    fun openFontSettings(context: Context) {
+        if (target.isLocal) {
+            runCatching { context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+                .onFailure { fontLog.push("Could not open display settings: ${it.message}") }
+        } else {
+            runFontOperation("Opening display settings") { current ->
+                runOnTarget(current, "am start -a android.settings.DISPLAY_SETTINGS")
             }
         }
     }
 
     fun applyFontScale(scale: String) {
-        fontScale = scale
-        runFontCommand("settings put system font_scale $scale", "Set Font Scale to $scale")
+        val value = scale.toFloatOrNull()?.takeIf { it in 0.5f..3.0f } ?: return
+        runFontOperation("Setting font scale") { current ->
+            runOnTarget(current, "settings put system font_scale ${quote(value.toString())}")
+            refreshFontScale(current)
+        }
     }
 
-    fun getFontScale() {
-        viewModelScope.launch(Dispatchers.IO) {
-            fontBusy = true
-            fontLog.push("Getting current font scale on ${target.label}...")
+    fun getFontScale() = runFontOperation("Reading font scale", ::refreshFontScale)
+
+    private suspend fun refreshFontScale(current: Target) {
+        val actual = runOnTarget(current, "settings get system font_scale")
+        val scale = if (actual == "null") "1.0" else actual
+        check(scale.toFloatOrNull()?.isFinite() == true) { "Unexpected font scale: $actual" }
+        if (target == current) fontScale = scale
+        fontLog.push("Current system font scale: ${scale}x")
+    }
+
+    private fun runFontOperation(description: String, operation: suspend (Target) -> Unit) {
+        if (fontBusy) return
+        fontBusy = true
+        val current = target
+        viewModelScope.launch {
             try {
-                val cmd = if (target.isLocal) "settings get system font_scale" else target.shell("settings get system font_scale")
-                val res = toolbox.run(cmd)
-                fontLog.push("Current font scale: ${res.output.trim()}")
-            } catch (e: Exception) {
-                fontLog.push("Error: ${e.message}")
+                fontLog.push("$description on ${current.label}…")
+                operation(current)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                fontLog.push("Error: ${error.message}")
             } finally {
                 fontBusy = false
             }
         }
+    }
+
+    private suspend fun runOnTarget(current: Target, command: String): String {
+        val result = toolbox.run(if (current.isLocal) command else current.shell(command))
+        check(result.ok) { result.output.ifBlank { "Command failed (${result.code})" } }
+        return result.output.trim()
     }
 
     fun openApp(packageName: String, context: Context) {
@@ -458,7 +435,6 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             access.requestShizuku()
             access.requestRoot()
-            loadInstalledFonts()
         }
     }
 
@@ -498,46 +474,62 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         private set
     val debloatLog = mutableStateListOf<String>()
 
+    private val removalLevels by lazy {
+        loadRemovalLevels(getApplication<Application>())
+    }
+
     fun loadInstalledApps() {
-        viewModelScope.launch(Dispatchers.IO) {
-            loadingApps = true
-            val currentTarget = target
-            val list = mutableListOf<AppPackage>()
+        if (loadingApps) return
+        loadingApps = true
+        val current = target
+        viewModelScope.launch {
             try {
-                if (currentTarget.isLocal) {
-                    val pm = getApplication<Application>().packageManager
-                    val packages = pm.getInstalledPackages(PackageManager.GET_META_DATA)
-                    for (pkg in packages) {
-                        val appInfo = pkg.applicationInfo
-                        val isSys = appInfo != null && (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-                        val label = appInfo?.loadLabel(pm)?.toString() ?: pkg.packageName
-                        list.add(AppPackage(pkg.packageName, label.ifBlank { pkg.packageName }, isSys))
-                    }
-                } else {
-                    val output = toolbox.run(currentTarget.shell("pm list packages -f")).output
-                    for (line in output.lines()) {
-                        if (line.startsWith("package:")) {
-                            val pkg = line.substringAfterLast("=").trim()
-                            val isSys = line.contains("/system/") || line.contains("/product/") || line.contains("/priv-app/")
-                            if (pkg.isNotBlank()) {
-                                list.add(AppPackage(pkg, pkg, isSys))
-                            }
-                        }
-                    }
+                val apps = withContext(Dispatchers.IO) { readInstalledApps(current) }
+                if (current == target) installedApps = apps
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (current == target) {
+                    installedApps = emptyList()
+                    debloatLog.push("Error loading apps: ${error.message}")
                 }
-            } catch (e: Exception) {
-                debloatLog.push("Error loading apps: ${e.message}")
+            } finally {
+                loadingApps = false
+                if (current != target) loadInstalledApps()
             }
-            installedApps = list.sortedBy { it.label.lowercase() }
-            loadingApps = false
         }
+    }
+
+    private suspend fun readInstalledApps(current: Target): List<AppPackage> {
+        val app = getApplication<Application>()
+        val pm = app.packageManager
+        val visible = if (current.isLocal) pm.getInstalledApplications(0).associateBy { it.packageName }
+            else emptyMap()
+        val system: Set<String>
+        val packages: Set<String>
+        if (!current.isLocal || toolbox.kind() != null) {
+            fun parsePackages(output: String) = output.lineSequence().filter { it.startsWith("package:") }
+                .map { it.removePrefix("package:").trim() }.filter { it.isNotEmpty() }.toSet()
+            system = parsePackages(runOnTarget(current, "pm list packages -s --user 0"))
+            packages = parsePackages(runOnTarget(current, "pm list packages --user 0"))
+        } else {
+            val flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+            system = visible.values.filter { it.flags and flags != 0 }.mapTo(mutableSetOf()) { it.packageName }
+            packages = visible.keys
+        }
+        return packages.map { packageName ->
+            val label = visible[packageName]?.loadLabel(pm)?.toString()?.takeIf(String::isNotBlank) ?: packageName
+            val risk = if (packageName == app.packageName) RemovalRisk.UNSAFE
+                else removalLevels[packageName] ?: RemovalRisk.UNLISTED
+            AppPackage(packageName, label, packageName in system, risk)
+        }.sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
     }
 
     fun uninstallApps(packages: List<String>) {
         if (debloatRunning || packages.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            debloatRunning = true
-            val currentTarget = target
+        debloatRunning = true
+        val currentTarget = target
+        viewModelScope.launch {
             try {
                 for (pkg in packages) {
                     debloatLog.push("Uninstalling $pkg on ${currentTarget.label}...")
@@ -547,7 +539,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                         "adb -s ${quote(currentTarget.serial.orEmpty())} shell pm uninstall --user 0 ${quote(pkg)}"
                     }
                     val res = toolbox.run(cmd)
-                    debloatLog.push(res.output.ifBlank { "Uninstalled $pkg" })
+                    debloatLog.push(res.output.ifBlank { if (res.ok) "Uninstalled $pkg" else "Could not uninstall $pkg (exit ${res.code})" })
                 }
                 debloatLog.push("Finished debloat batch.")
                 loadInstalledApps()
@@ -568,199 +560,40 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     var updateDownloadUrl by mutableStateOf<String?>(null)
         private set
 
-    data class ParsedVersion(
-        val major: Int,
-        val minor: Int,
-        val patch: Int,
-        val isBeta: Boolean,
-        val betaNumber: Int,
-        val rawTag: String
-    )
-
-    private fun parseVersion(tag: String): ParsedVersion {
-        val clean = tag.trimStart('v', 'b', 'V', 'B')
-        val isBeta = tag.contains("beta", ignoreCase = true) || tag.startsWith("b", ignoreCase = true) || tag.contains("-b", ignoreCase = true)
-        
-        val partsRegex = Regex("(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?").find(clean)
-        val major = partsRegex?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val minor = partsRegex?.groupValues?.get(2)?.toIntOrNull() ?: 0
-        val patch = partsRegex?.groupValues?.get(3)?.toIntOrNull() ?: 0
-        
-        val betaNumRegex = Regex("(?:beta|b)[\\s.-]*(\\d+)", RegexOption.IGNORE_CASE).find(tag)
-        val betaNumber = betaNumRegex?.groupValues?.get(1)?.toIntOrNull() ?: if (isBeta) 1 else 0
-
-        return ParsedVersion(major, minor, patch, isBeta, betaNumber, tag)
-    }
-
-    private val versionComparator = Comparator<ParsedVersion> { a, b ->
-        when {
-            a.major != b.major -> a.major.compareTo(b.major)
-            a.minor != b.minor -> a.minor.compareTo(b.minor)
-            a.patch != b.patch -> a.patch.compareTo(b.patch)
-            a.isBeta != b.isBeta -> if (a.isBeta) -1 else 1
-            else -> a.betaNumber.compareTo(b.betaNumber)
-        }
-    }
-
     fun checkForUpdates() {
-        viewModelScope.launch(Dispatchers.IO) {
-            updateChecking = true
-            updateResultNote = null
-            updateDownloadUrl = null
+        if (updateChecking || updateDownloading) return
+        updateChecking = true
+        updateResultNote = null
+        updateDownloadUrl = null
+        val current = settings.value
+        viewModelScope.launch {
             try {
-                val settingsVal = settings.value
-                val channel = settingsVal.updateChannel
-                val source = settingsVal.updateSource
-                val currentVersion = parseVersion(dev.jpedro.toolkit.ui.CURRENT_APP_VERSION)
-
-                if (source == dev.jpedro.toolkit.data.UpdateSource.GITHUB) {
-                    val url = java.net.URL("https://api.github.com/repos/jpedrothejo/jpedrotoolkit/releases")
-                    val connection = url.openConnection() as java.net.HttpURLConnection
-                    connection.requestMethod = "GET"
-                    connection.setRequestProperty("User-Agent", "JpedroToolkitApp")
-                    connection.connectTimeout = 5000
-                    connection.readTimeout = 5000
-
-                    if (connection.responseCode == 200) {
-                        val response = connection.inputStream.bufferedReader().readText()
-                        val releaseEntries = mutableListOf<Pair<ParsedVersion, String>>()
-                        
-                        val releaseParts = response.split("\"tag_name\"")
-                        for (i in 1 until releaseParts.size) {
-                            val part = releaseParts[i]
-                            val tagMatch = Regex("^\\s*:\\s*\"([^\"]+)\"").find(part)
-                            val tag = tagMatch?.groupValues?.get(1)?.trim().orEmpty()
-                            if (tag.isNotEmpty()) {
-                                val apkUrlMatch = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.apk)\"").find(part)
-                                val htmlUrlMatch = Regex("\"html_url\"\\s*:\\s*\"([^\"]+)\"").find(part)
-                                val downloadUrl = apkUrlMatch?.groupValues?.get(1)?.trim()
-                                    ?: htmlUrlMatch?.groupValues?.get(1)?.trim()
-                                    ?: "https://github.com/jpedrothejo/jpedrotoolkit/releases"
-                                
-                                val parsed = parseVersion(tag)
-                                releaseEntries.add(parsed to downloadUrl)
-                            }
-                        }
-
-                        val filtered = releaseEntries.filter { (parsed, _) ->
-                            if (channel == dev.jpedro.toolkit.data.UpdateChannel.STABLE) {
-                                !parsed.isBeta && !parsed.rawTag.startsWith("b", ignoreCase = true) && !parsed.rawTag.contains("beta", ignoreCase = true)
-                            } else {
-                                parsed.isBeta || parsed.rawTag.startsWith("b", ignoreCase = true) || parsed.rawTag.contains("beta", ignoreCase = true)
-                            }
-                        }
-
-                        if (filtered.isNotEmpty()) {
-                            val best = filtered.maxWithOrNull(Comparator { a, b -> versionComparator.compare(a.first, b.first) })
-                            if (best != null && versionComparator.compare(best.first, currentVersion) > 0) {
-                                val (bestVersion, bestUrl) = best
-                                updateResultNote = "New ${channel.label.lowercase()} update available: ${bestVersion.rawTag}!"
-                                updateDownloadUrl = bestUrl
-                            } else {
-                                updateResultNote = "Your software is up to date (${channel.label})"
-                            }
-                        } else {
-                            checkLatestReleaseEndpoint(channel, currentVersion)
-                        }
-                    } else {
-                        checkLatestReleaseEndpoint(channel, currentVersion)
-                    }
-                } else {
-                    // Google Drive / Website source
-                    val driveUrl = "https://drive.google.com/drive/folders/1Q8KXeqGaiBgTe2AsPTksIeh8isdcdi_z?usp=sharing"
-                    updateResultNote = "Google Drive update source ready"
-                    updateDownloadUrl = driveUrl
+                val result = withContext(Dispatchers.IO) {
+                    ToolkitUpdates.check(
+                        current.updateSource == dev.jpedro.toolkit.data.UpdateSource.GITHUB,
+                        current.updateChannel == dev.jpedro.toolkit.data.UpdateChannel.BETA,
+                        dev.jpedro.toolkit.ui.CURRENT_APP_VERSION
+                    )
                 }
-            } catch (e: Exception) {
-                updateResultNote = "Update check failed: ${e.message}"
+                updateResultNote = result.note
+                updateDownloadUrl = result.downloadUrl
             } finally {
                 updateChecking = false
             }
         }
     }
 
-    private fun checkLatestReleaseEndpoint(channel: dev.jpedro.toolkit.data.UpdateChannel, currentVersion: ParsedVersion) {
-        try {
-            val latestUrl = java.net.URL("https://api.github.com/repos/jpedrothejo/jpedrotoolkit/releases/latest")
-            val latestConn = latestUrl.openConnection() as java.net.HttpURLConnection
-            latestConn.setRequestProperty("User-Agent", "JpedroToolkitApp")
-            latestConn.connectTimeout = 5000
-            if (latestConn.responseCode == 200) {
-                val resp = latestConn.inputStream.bufferedReader().readText()
-                val tag = Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").find(resp)?.groupValues?.get(1)?.trim().orEmpty()
-                val urlStr = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.apk)\"").find(resp)?.groupValues?.get(1)?.trim()
-                    ?: Regex("\"html_url\"\\s*:\\s*\"([^\"]+)\"").find(resp)?.groupValues?.get(1)?.trim()
-                    ?: "https://github.com/jpedrothejo/jpedrotoolkit/releases"
-                if (tag.isNotEmpty()) {
-                    val parsed = parseVersion(tag)
-                    if (versionComparator.compare(parsed, currentVersion) > 0) {
-                        updateResultNote = "New update available: $tag!"
-                        updateDownloadUrl = urlStr
-                    } else {
-                        updateResultNote = "Your software is up to date (${channel.label})"
-                    }
-                } else {
-                    updateResultNote = "Your software is up to date (${channel.label})"
-                }
-            } else {
-                updateResultNote = "Your software is up to date (${channel.label})"
-            }
-        } catch (_: Exception) {
-            updateResultNote = "Your software is up to date (${channel.label})"
-        }
-    }
-
     fun downloadAndInstallUpdate(context: Context) {
-        val urlStr = updateDownloadUrl ?: return
-        if (!urlStr.endsWith(".apk", ignoreCase = true)) {
-            viewModelScope.launch(Dispatchers.Main) {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(urlStr))) }
-            }
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            updateDownloading = true
-            updateResultNote = "Downloading update..."
+        if (updateChecking || updateDownloading) return
+        val url = updateDownloadUrl ?: return
+        updateDownloading = true
+        updateResultNote = "Opening update..."
+        viewModelScope.launch {
             try {
-                val url = java.net.URL(urlStr)
-                val connection = url.openConnection() as java.net.HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("User-Agent", "JpedroToolkitApp")
-                connection.connect()
-
-                if (connection.responseCode == 200) {
-                    val installerDir = File(context.cacheDir, "installer").apply { mkdirs() }
-                    val apkFile = File(installerDir, "jpedrotoolkit_update.apk")
-
-                    connection.inputStream.use { input ->
-                        apkFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-
-                    updateResultNote = "Download complete. Opening installer..."
-                    updateDownloading = false
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-                        val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
-                        context.startActivity(settingsIntent)
-                        return@launch
-                    }
-
-                    val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.files", apkFile)
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(contentUri, "application/vnd.android.package-archive")
-                        flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                    context.startActivity(intent)
-                } else {
-                    updateResultNote = "Failed to download update (HTTP ${connection.responseCode})"
-                    updateDownloading = false
+                updateResultNote = withContext(Dispatchers.IO) {
+                    ToolkitUpdateInstaller.open(context.applicationContext, url)
                 }
-            } catch (e: Exception) {
-                updateResultNote = "Download error: ${e.message}"
+            } finally {
                 updateDownloading = false
             }
         }

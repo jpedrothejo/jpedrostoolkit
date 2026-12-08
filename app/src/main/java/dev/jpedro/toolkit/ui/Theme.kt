@@ -1,10 +1,10 @@
 package dev.jpedro.toolkit.ui
 
+import android.graphics.Typeface
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -19,14 +19,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import dev.jpedro.toolkit.data.AppFont
 import dev.jpedro.toolkit.data.AppSettings
 import dev.jpedro.toolkit.data.ThemeName
 
@@ -58,6 +58,12 @@ fun paletteFor(theme: ThemeName): Palette = when (theme) {
     ThemeName.NORD -> Palette(
         Color(59, 66, 82, 89), Color(67, 76, 94, 110), Color(0x80434C5E), Color(0xFFA8D5DF), Color(136, 192, 208, 66)
     )
+    ThemeName.METRO -> Palette(
+        Color(0xFF20232A), Color(0xFF293648), Color(0xFF224FCC), Color(0xFF91B5FF), Color(0xFF2E63F0)
+    )
+    ThemeName.HOLO -> Palette(
+        Color(0xFF22282C), Color(0xFF2C353B), Color(0xFF264755), Color(0xFF43CCF8), Color(0xFF24A8CE)
+    )
     ThemeName.MATERIAL_EXPRESSIVE -> Palette(
         Color(0x669C27B0), Color(0x88E91E63), Color(0x999C27B0), Color(0xFFFF80AB), Color(0x669C27B0)
     )
@@ -77,15 +83,43 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val staticPalette = paletteFor(settings.theme)
     val radius = when (settings.theme) {
         ThemeName.MATERIAL_EXPRESSIVE -> 28.dp
+        ThemeName.METRO, ThemeName.HOLO -> 0.dp
         else -> settings.roundness.dp
     }
-    val weight = if (settings.boldText) FontWeight.Bold else FontWeight.Normal
+    val family = when (settings.appFont) {
+        AppFont.DEFAULT -> null
+        AppFont.SANS -> FontFamily.SansSerif
+        AppFont.CONDENSED -> androidx.compose.runtime.remember {
+            FontFamily(Typeface.create("sans-serif-condensed", Typeface.NORMAL))
+        }
+        AppFont.SERIF -> FontFamily.Serif
+        AppFont.MONOSPACE -> FontFamily.Monospace
+    }
+    fun styled(style: TextStyle, metroHeading: Boolean = false) = style.copy(
+        fontFamily = family ?: style.fontFamily,
+        fontWeight = when {
+            settings.boldText -> FontWeight.Bold
+            metroHeading && settings.theme == ThemeName.METRO -> FontWeight.Light
+            else -> style.fontWeight
+        }
+    )
     val base = Typography()
     val typography = base.copy(
-        bodyLarge = base.bodyLarge.copy(fontWeight = weight),
-        bodyMedium = base.bodyMedium.copy(fontWeight = weight),
-        bodySmall = base.bodySmall.copy(fontWeight = weight),
-        labelLarge = base.labelLarge.copy(fontWeight = if (settings.boldText) FontWeight.Bold else FontWeight.Medium)
+        displayLarge = styled(base.displayLarge, true),
+        displayMedium = styled(base.displayMedium, true),
+        displaySmall = styled(base.displaySmall, true),
+        headlineLarge = styled(base.headlineLarge, true),
+        headlineMedium = styled(base.headlineMedium, true),
+        headlineSmall = styled(base.headlineSmall, true),
+        titleLarge = styled(base.titleLarge),
+        titleMedium = styled(base.titleMedium),
+        titleSmall = styled(base.titleSmall),
+        bodyLarge = styled(base.bodyLarge),
+        bodyMedium = styled(base.bodyMedium),
+        bodySmall = styled(base.bodySmall),
+        labelLarge = styled(base.labelLarge),
+        labelMedium = styled(base.labelMedium),
+        labelSmall = styled(base.labelSmall)
     )
     val colors = when (settings.theme) {
         ThemeName.MATERIAL_EXPRESSIVE -> {
@@ -118,7 +152,11 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
             primary = staticPalette.link,
             onPrimary = Color.Black,
             secondary = staticPalette.link,
-            background = Color(0xFF0F1218),
+            background = when (settings.theme) {
+                ThemeName.METRO -> Color(0xFF101115)
+                ThemeName.HOLO -> Color(0xFF0B0F11)
+                else -> Color(0xFF0F1218)
+            },
             onBackground = Base.text,
             surface = Color(0xFF141820),
             onSurface = Base.text,
@@ -158,16 +196,20 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
 
 @Composable
 fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Unit) {
-    val isMaterialTheme = settings.theme == ThemeName.MATERIAL_EXPRESSIVE
-    Box(Modifier.fillMaxSize().background(if (isMaterialTheme) MaterialTheme.colorScheme.background else Color(0xFF0F1218))) {
-        if (!isMaterialTheme) {
+    val selectedWallpaper = wallpaperModel(settings.wallpaperUri)
+    val defaultWallpaper = settings.theme in setOf(ThemeName.BLUE, ThemeName.NAVY, ThemeName.NORD)
+    val wallpaper = selectedWallpaper ?: dev.jpedro.toolkit.R.drawable.background.takeIf { defaultWallpaper }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        if (wallpaper != null) {
+            val blur = if (selectedWallpaper == null) 16.dp else settings.wallpaperBlur.dp
+            val dim = if (selectedWallpaper == null) 0.45f else settings.wallpaperDim
             AsyncImage(
-                model = dev.jpedro.toolkit.R.drawable.background,
+                model = wallpaper,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(16.dp)
+                modifier = Modifier.fillMaxSize().blur(blur)
             )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
         }
         content()
     }

@@ -68,6 +68,9 @@ enum class Tone { GOOD, WARN, BAD, NEUTRAL }
 
 @Composable
 fun PageColumn(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    val theme = LocalThemeName.current
+    val metro = theme == ThemeName.METRO
+    val holo = theme == ThemeName.HOLO
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -81,17 +84,19 @@ fun PageColumn(title: String, subtitle: String? = null, content: @Composable Col
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
+                style = if (metro) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
+                color = if (holo) LocalPalette.current.link else Color.Unspecified,
+                fontWeight = if (metro) null else FontWeight.Bold,
+                textAlign = if (metro || holo) TextAlign.Start else TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (holo) HorizontalDivider(color = LocalPalette.current.link, thickness = 2.dp)
             if (subtitle != null) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Base.muted,
-                    textAlign = TextAlign.Center,
+                    textAlign = if (metro || holo) TextAlign.Start else TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -118,6 +123,8 @@ fun GlassCard(
         Modifier
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), cardShape)
+    } else if (themeName == ThemeName.METRO || themeName == ThemeName.HOLO) {
+        Modifier.background(palette.primary)
     } else {
         Modifier
             .background(Color.Black.copy(alpha = 0.22f * opacity))

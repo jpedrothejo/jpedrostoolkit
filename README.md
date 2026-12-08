@@ -2,6 +2,8 @@
 
 Android app (Kotlin, Jetpack Compose) that uses Shizuku and/or root to manage phones, styled after jpedrothejo.github.io.
 
+See the [changelog](CHANGELOG.md) for release notes.
+
 ## Pages
 
 - **Home**: Shizuku and root status with request buttons, connected phones, links to every tool
@@ -12,9 +14,20 @@ Android app (Kotlin, Jetpack Compose) that uses Shizuku and/or root to manage ph
 - **Terminal**: phone shell or raw adb, with history, stop and clear
 - **Settings**: theme, roundness, card opacity, bold text, page bar style and top/bottom position, app wallpaper with blur and dimming, access mode, flashing options, terminal font and history, binary import, reset
 
-## Build
+## Build and rebuild with Apktool
 
-Open the folder in Android Studio (Ladybug or newer, JDK 17) and let it sync, then run the `app` configuration. Android Studio creates the Gradle wrapper jar for you.
+Use JDK 17, Gradle 9.6.0, Android SDK Platform 35, Android Build Tools 36.0.0, and Apktool 3.0.3. Compile the Kotlin and Compose source with Gradle, then pass the unsigned APK to the Apktool rebuild script. Android Studio is optional.
+
+```sh
+gradle :app:assembleRelease
+export ANDROID_BUILD_TOOLS=/path/to/android-sdk/build-tools/36.0.0
+./apktool/rebuild.sh app/build/outputs/apk/release/app-release-unsigned.apk \
+  /path/to/signing-keystore.p12 key-alias toolkit.apk
+```
+
+The script decodes and rebuilds APK resources while preserving the compiled DEX files, then aligns and verifies the signed package. It prompts for signing credentials. For automation, use `TOOLKIT_KEYSTORE_PASSWORD` and, if the key has a separate password, `TOOLKIT_KEY_PASSWORD`. Use the signing key for the installed build to deliver an in-place update.
+
+Removal levels in App Manager come from Universal Android Debloater Next Generation. The pinned dataset revision and license are in `app/src/main/assets/debloat`.
 
 ## Binaries
 
@@ -29,7 +42,7 @@ The app does not bundle odin4, adb or fastboot. In Settings under Binaries, impo
 
 ## App wallpaper
 
-The app starts with a built-in Windows 8 Metro-inspired blue wallpaper. In Settings → App wallpaper, choose an image from the phone to replace it; blur and dimming are available for a selected image. The wallpaper gallery from the website has been removed.
+In Settings → App wallpaper, select a bundled image or choose a custom image from the phone. Blur and dimming are available for the selected wallpaper.
 
 ## Local device features without ADB
 

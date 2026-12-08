@@ -1,5 +1,8 @@
 package dev.jpedro.toolkit.ui
 
+import dev.jpedro.toolkit.data.Keys
+import dev.jpedro.toolkit.data.AppFont
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,21 +24,26 @@ import dev.jpedro.toolkit.ToolkitViewModel
 fun FontPage(vm: ToolkitViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
 
-    PageColumn("Font & Typography", "Change system font scale and installed fonts via Shizuku / Root") {
+    val context = LocalContext.current
+    PageColumn("Font & Typography", "Customize Toolkit text or adjust the selected phone’s system font scale") {
         TargetCard(vm)
 
-        GlassCard(title = "Installed Font Family") {
-            Text("Select Installed System Font", style = MaterialTheme.typography.titleSmall)
-            val fontOptions = listOf("Default") + vm.installedFonts.toList()
+        GlassCard(title = "Toolkit font") {
             ChoiceRow(
-                title = "System Font",
-                options = fontOptions,
-                selected = vm.selectedFontFamily,
-                label = { it },
-                onSelect = { vm.applyFontFamily(it) }
+                title = "Font family",
+                options = AppFont.entries,
+                selected = settings.appFont,
+                label = { it.label },
+                onSelect = { vm.set(Keys.APP_FONT, it.name) }
             )
+            SwitchSetting("Bold", settings.boldText, { vm.set(Keys.BOLD_TEXT, it) })
+            Text("The quick brown fox jumps over the lazy dog.", style = MaterialTheme.typography.bodyLarge)
+        }
+
+        GlassCard(title = "System font style") {
+            SiteButton("Open display settings", { vm.openFontSettings(context) }, enabled = !vm.fontBusy)
             if (settings.showDescriptions) {
-                Muted("Queries available font files in /system/fonts/ and applies the font family system-wide using root/Shizuku.")
+                Muted("On Samsung phones, open Font size and style to choose an installed font or turn on system-wide bold text.")
             }
         }
 

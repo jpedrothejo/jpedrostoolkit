@@ -51,18 +51,20 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 label = { it.label },
                 onSelect = { vm.set(Keys.THEME, it.name) }
             )
-            SliderSetting(
-                title = "Roundness",
-                valueText = "${settings.roundness.roundToInt()} dp",
-                value = settings.roundness,
-                range = 0f..28f
-            ) { vm.set(Keys.ROUNDNESS, it) }
-            SliderSetting(
-                title = "Card opacity",
-                valueText = "${(settings.cardOpacity * 100).roundToInt()}%",
-                value = settings.cardOpacity,
-                range = 0.2f..1f
-            ) { vm.set(Keys.CARD_OPACITY, it) }
+            if (settings.theme !in setOf(ThemeName.MATERIAL_EXPRESSIVE, ThemeName.METRO, ThemeName.HOLO)) {
+                SliderSetting(
+                    title = "Roundness",
+                    valueText = "${settings.roundness.roundToInt()} dp",
+                    value = settings.roundness,
+                    range = 0f..28f
+                ) { vm.set(Keys.ROUNDNESS, it) }
+                SliderSetting(
+                    title = "Card opacity",
+                    valueText = "${(settings.cardOpacity * 100).roundToInt()}%",
+                    value = settings.cardOpacity,
+                    range = 0.2f..1f
+                ) { vm.set(Keys.CARD_OPACITY, it) }
+            }
             ChoiceRow(
                 title = "Tab Bar style",
                 options = NavStyle.values().toList(),
@@ -99,6 +101,8 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 onChange = { vm.set(Keys.HIDE_IMEI, it) }
             )
         }
+
+        WallpaperSettings(vm, settings)
 
         GlassCard(title = "Access") {
             ChoiceRow(

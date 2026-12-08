@@ -19,7 +19,17 @@ enum class ThemeName(val label: String) {
     BLUE("Blue"),
     NAVY("Navy"),
     NORD("Nord"),
+    METRO("Windows Metro"),
+    HOLO("Android Holo"),
     MATERIAL_EXPRESSIVE("Dynamic (Material You)")
+}
+
+enum class AppFont(val label: String) {
+    DEFAULT("System default"),
+    SANS("Sans serif"),
+    CONDENSED("Condensed"),
+    SERIF("Serif"),
+    MONOSPACE("Monospace")
 }
 
 enum class NavStyle(val label: String) {
@@ -52,6 +62,7 @@ data class AppSettings(
     val roundness: Float = 12f,
     val cardOpacity: Float = 0.78f,
     val boldText: Boolean = false,
+    val appFont: AppFont = AppFont.DEFAULT,
     val navStyle: NavStyle = NavStyle.ICONS,
     val navPosition: NavPosition = NavPosition.BOTTOM,
     val navLayout: NavLayout = NavLayout.SINGLE_LINE,
@@ -79,6 +90,7 @@ object Keys {
     val ROUNDNESS = floatPreferencesKey("roundness")
     val CARD_OPACITY = floatPreferencesKey("card_opacity")
     val BOLD_TEXT = booleanPreferencesKey("bold_text")
+    val APP_FONT = stringPreferencesKey("app_font")
     val NAV_STYLE = stringPreferencesKey("nav_style")
     val NAV_POSITION = stringPreferencesKey("nav_position")
     val NAV_LAYOUT = stringPreferencesKey("nav_layout")
@@ -111,6 +123,7 @@ private fun Preferences.toSettings(): AppSettings {
         roundness = this[Keys.ROUNDNESS] ?: d.roundness,
         cardOpacity = this[Keys.CARD_OPACITY] ?: d.cardOpacity,
         boldText = this[Keys.BOLD_TEXT] ?: d.boldText,
+        appFont = enumOf(Keys.APP_FONT, d.appFont),
         navStyle = enumOf(Keys.NAV_STYLE, d.navStyle),
         navPosition = enumOf(Keys.NAV_POSITION, d.navPosition),
         navLayout = enumOf(Keys.NAV_LAYOUT, d.navLayout),
