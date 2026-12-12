@@ -1,4 +1,4 @@
-# JpedroToolkit
+# aurorasToolkit
 
 Android app (Kotlin, Jetpack Compose) that uses Shizuku and/or root to manage phones, styled after jpedrothejo.github.io.
 
